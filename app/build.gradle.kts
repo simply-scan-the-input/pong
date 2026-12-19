@@ -3,13 +3,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.pong"
+    namespace = "com.example.btchat"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.pong"
+        applicationId = "com.example.btchat"
         minSdk = 24
         targetSdk = 37
         versionCode = 1
