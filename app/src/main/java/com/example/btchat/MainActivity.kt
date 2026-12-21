@@ -6,6 +6,8 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import android.content.Intent
+import android.widget.TextView
+import java.net.Socket
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -33,13 +35,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var messagesListView: ListView
     private lateinit var etMessage: EditText
     private lateinit var cbSound: CheckBox
+    private lateinit var tvStatus: TextView
 
     private val messages = ArrayList<String>()
     private lateinit var messagesAdapter: ArrayAdapter<String>
 
-    private var acceptThread: AcceptThread? = null
-    private var connectThread: ConnectThread? = null
-    private var connectedThread: ConnectedThread? = null
+    private var acceptThread: TcpAcceptThread? = null
+    private var connectThread: TcpConnectThread? = null
+    private var connectedThread: TcpConnectedThread? = null
     private var toneGenerator: ToneGenerator? = null
 
     private val bluetoothPermissionRequest = registerForActivityResult(
@@ -77,22 +80,24 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnServer).setOnClickListener {
-            val adapter = bluetoothAdapter ?: return@setOnClickListener
+            // Zamieniamy Server na Connect, bo oba łacza się do Twojego Maca po lokalnym WiFi
             closeThreads()
-            Toast.makeText(this, "Oczekiwanie na połączenie...", Toast.LENGTH_SHORT).show()
-            acceptThread = AcceptThread(
-                adapter = adapter,
+            Toast.makeText(this, "Emulator (Lewy) łączy z Macem...", Toast.LENGTH_SHORT).show()
+            connectThread = TcpConnectThread(
+                ip = "192.168.1.60",
+                port = 9876,
                 onConnected = { socket -> startConnectedThread(socket) },
                 onError = { err -> runOnUiThread { Toast.makeText(this, err, Toast.LENGTH_SHORT).show() } }
             ).also { it.start() }
         }
 
         findViewById<Button>(R.id.btnConnect).setOnClickListener {
-            val device = targetDevice ?: return@setOnClickListener
+            // To samo!
             closeThreads()
-            Toast.makeText(this, "Łączenie...", Toast.LENGTH_SHORT).show()
-            connectThread = ConnectThread(
-                device = device,
+            Toast.makeText(this, "Emulator (Prawy) łączy z Macem...", Toast.LENGTH_SHORT).show()
+            connectThread = TcpConnectThread(
+                ip = "192.168.1.60",
+                port = 9876,
                 onConnected = { socket -> startConnectedThread(socket) },
                 onError = { err -> runOnUiThread { Toast.makeText(this, err, Toast.LENGTH_SHORT).show() } }
             ).also { it.start() }
@@ -165,15 +170,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startConnectedThread(socket: BluetoothSocket) {
-        connectedThread = ConnectedThread(
+    private fun startConnectedThread(socket: Socket) {
+        connectedThread = TcpConnectedThread(
             socket = socket,
             onMessageReceived = { msg ->
                 runOnUiThread {
                     messages.add("Rozmówca: $msg")
                     messagesAdapter.notifyDataSetChanged()
-                    if (cbSound.isChecked) {
-                        toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+                    if (cbSound.isChecked && toneGenerator != null) {
+                        try {
+                            toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+                        } catch (e: Exception) {
+                            // Ignoruj błędy związane z brakiem dźwięku w emulatorze
+                        }
                     }
                 }
             },
@@ -193,6 +202,25 @@ class MainActivity : AppCompatActivity() {
         acceptThread?.cancel()
         connectThread?.cancel()
         connectedThread?.cancel()
+    }
+
+    private fun getLocalIpAddress(): String {
+        try {
+            val en = java.net.NetworkInterface.getNetworkInterfaces()
+            while (en.hasMoreElements()) {
+                val intf = en.nextElement()
+                val enumIpAddr = intf.inetAddresses
+                while (enumIpAddr.hasMoreElements()) {
+                    val inetAddress = enumIpAddr.nextElement()
+                    if (!inetAddress.isLoopbackAddress && inetAddress is java.net.Inet4Address) {
+                        return inetAddress.hostAddress ?: ""
+                    }
+                }
+            }
+        } catch (ex: Exception) {
+            ex.printStackTrace()
+        }
+        return "Brak IP"
     }
 
     override fun onDestroy() {
